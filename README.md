@@ -1,3 +1,9 @@
+> Research fork: an experimental, opt-in `Edgar10KParser(hierarchy="toc")`
+> corrects TOC/body heading hierarchy while retaining the legacy default.
+> See [usage, scope and limitations](docs/toc-aware-10k.md). This is not an
+> upstream release or a whole-corpus accuracy claim. Original license and
+> attribution are preserved below.
+
 <p align="center">&nbsp;</p>
 <p align="center">
   <h1 align="center"><b>This repository is no longer maintained.</b></h1>

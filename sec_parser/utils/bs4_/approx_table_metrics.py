@@ -20,10 +20,14 @@ class ApproxTableMetrics:
 def get_approx_table_metrics(bs4_tag: bs4.Tag) -> ApproxTableMetrics | None:
     try:
         table = get_single_table(bs4_tag)
-        rows = sum(1 for row in table.find_all("tr") if row.find("td").text.strip())
+        rows = sum(
+            1 for row in table.find_all("tr")
+            if (first_cell := row.find(["td", "th"])) is not None
+            and first_cell.text.strip()
+        )
         numbers = sum(
             bool(re.search(r"\d", cell.text))
-            for cell in table.find_all("td")
+            for cell in table.find_all(["td", "th"])
             if cell.text.strip()
         )
         return ApproxTableMetrics(rows, numbers)

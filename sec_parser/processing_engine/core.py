@@ -213,15 +213,82 @@ class Edgar10QParser(AbstractSemanticElementParser):
 class Edgar10KParser(AbstractSemanticElementParser):
     """
     The Edgar10KParser class is responsible for parsing SEC EDGAR 10-K
-    quarterly reports. It transforms the HTML documents into a list
+    annual reports. It transforms the HTML documents into a list
     of elements. Each element in this list represents a part of
     the visual structure of the original document.
     """
+
+    def __init__(
+        self,
+        get_steps: Callable[[], list[AbstractProcessingStep]] | None = None,
+        *,
+        parsing_options: ParsingOptions | None = None,
+        html_tag_parser: AbstractHtmlTagParser | None = None,
+        hierarchy: str = "legacy",
+    ) -> None:
+        if hierarchy not in {"legacy", "toc"}:
+            raise ValueError("hierarchy must be 'legacy' or 'toc'")
+        if hierarchy == "toc" and get_steps is not None:
+            raise ValueError("custom get_steps cannot be combined with hierarchy='toc'")
+        self.hierarchy = hierarchy
+        self.hierarchy_diagnostics: dict = {}
+        self._toc_context = None
+        super().__init__(
+            get_steps,
+            parsing_options=parsing_options,
+            html_tag_parser=html_tag_parser,
+        )
+
+    def parse_from_tags(
+        self,
+        root_tags: list[HtmlTag],
+        *,
+        unwrap_elements: bool | None = None,
+        include_containers: bool | None = None,
+        include_irrelevant_elements: bool | None = None,
+    ) -> list[AbstractSemanticElement]:
+        if self.hierarchy == "toc":
+            from sec_parser.processing_steps.toc_heading_classifier import build_toc_context
+            # Build fresh context for every parse, including direct tag callers.
+            self._toc_context = build_toc_context(
+                "".join(tag.get_source_code() for tag in root_tags)
+            )
+            self.hierarchy_diagnostics = {
+                "mode": "toc",
+                "entries": self._toc_context.entries,
+                "rejected": self._toc_context.rejected,
+            }
+        return super().parse_from_tags(
+            root_tags,
+            unwrap_elements=unwrap_elements,
+            include_containers=include_containers,
+            include_irrelevant_elements=include_irrelevant_elements,
+        )
 
     def get_default_steps(
         self,
         get_checks: Callable[[], list[AbstractSingleElementCheck]] | None = None,
     ) -> list[AbstractProcessingStep]:
+        if self.hierarchy == "toc":
+            from sec_parser.processing_steps.toc_heading_classifier import (
+                TocContext,
+                TocHeadingClassifier,
+            )
+            return [
+                IndividualSemanticElementExtractor(
+                    get_checks=get_checks
+                    or (lambda: [TableCheck(), XbrlTagCheck(), ImageCheck()]),
+                ),
+                ImageClassifier(types_to_process={NotYetClassifiedElement}),
+                EmptyElementClassifier(types_to_process={NotYetClassifiedElement}),
+                TableClassifier(types_to_process={NotYetClassifiedElement}),
+                TableOfContentsClassifier(types_to_process={TableElement}),
+                TocHeadingClassifier(self._toc_context or TocContext()),
+                TextClassifier(types_to_process={NotYetClassifiedElement}),
+                SupplementaryTextClassifier(types_to_process={TextElement}),
+                PageHeaderClassifier(types_to_process={TextElement}),
+                PageNumberClassifier(types_to_process={TextElement}),
+            ]
         return [
             IndividualSemanticElementExtractor(
                 get_checks=get_checks or self.get_default_single_element_checks,
